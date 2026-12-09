@@ -3,6 +3,7 @@ title: Build an AI customer support agent with Claude tool use
 description: A support chat agent for an online shop that looks up real orders, cancels them only when the rules allow, answers from help articles and opens tickets for the team. Claude tool use, FastAPI, streaming and a one-line website widget, step by step.
 kit: support
 date: 2026-11-26
+tools: botpress
 ---
 
 Most customer support messages for an online shop are the same few things: "Where is my order?", "Can I cancel it?", "What's your return policy?". A chatbot that only talks can't answer the first two. A support **agent** can, because it can call your systems.

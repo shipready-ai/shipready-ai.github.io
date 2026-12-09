@@ -3,6 +3,7 @@ title: How to build an AI phone receptionist with Claude (Python booking agent)
 description: Build the brain of an AI receptionist that answers questions, checks free times and books appointments with Claude tool use, then learn what it takes to put it on a real phone line.
 kit: receptionist
 date: 2026-11-25
+tools: elevenlabs
 ---
 
 Small businesses miss a lot of calls. A dental clinic is busy with a patient, a salon owner has wet hands, a repair shop is under a car. Every missed call is a booking that goes to a competitor. An AI receptionist that picks up, answers the common questions and books the appointment is one of the most useful things you can build with a large language model today.

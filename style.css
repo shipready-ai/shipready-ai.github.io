@@ -54,3 +54,8 @@ th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
 .cta h2 { margin: 0 0 8px; }
 .foot { border-top: 1px solid var(--line); margin-top: 64px; padding: 24px 0; color: var(--muted); font-size: 14.5px; }
 @media (max-width: 640px) { .bundle { grid-template-columns: 1fr; } nav a { margin-left: 12px; } .ghost { margin-left: 0; } }
+
+.tools{margin:2rem 0;padding:1rem 1.25rem;border:1px dashed #b8c4c2;border-radius:10px;background:#f7faf9}
+.tools h2{font-size:1.05rem;margin:0 0 .5rem}
+.tools ul{margin:0 0 .5rem;padding-left:1.2rem}
+.tools .disclosure{font-size:.85rem;color:#5b6b69;margin:0}
