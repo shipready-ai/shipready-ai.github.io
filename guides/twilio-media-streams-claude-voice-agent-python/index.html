@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect Claude to a phone call with Twilio Media Streams (Python)</title>
+<meta name="description" content="Put a Claude voice agent on a real phone number. Twilio webhook with signature check, TwiML to open a Media Stream, a FastAPI WebSocket for the call audio, speech to text and back, interruptions and transfers, step by step.">
+<link rel="canonical" href="https://shipready-ai.github.io/guides/twilio-media-streams-claude-voice-agent-python/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Connect Claude to a phone call with Twilio Media Streams (Python)">
+<meta property="og:description" content="Put a Claude voice agent on a real phone number. Twilio webhook with signature check, TwiML to open a Media Stream, a FastAPI WebSocket for the call audio, speech to text and back, interruptions and transfers, step by step.">
+<meta property="og:url" content="https://shipready-ai.github.io/guides/twilio-media-streams-claude-voice-agent-python/">
+<meta property="og:image" content="https://shipready-ai.github.io/img/receptionist.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23128a78'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Connect Claude to a phone call with Twilio Media Streams (Python)", "description": "Put a Claude voice agent on a real phone number. Twilio webhook with signature check, TwiML to open a Media Stream, a FastAPI WebSocket for the call audio, speech to text and back, interruptions and transfers, step by step.", "datePublished": "2026-12-10", "dateModified": "2026-12-10", "author": {"@type": "Person", "name": "Hoang Tran"}, "image": "https://shipready-ai.github.io/img/receptionist.webp", "mainEntityOfPage": "https://shipready-ai.github.io/guides/twilio-media-streams-claude-voice-agent-python/"}</script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">ShipReady AI</a>
+  <nav><a href="/#kits">Kits</a><a href="/#guides">Guides</a><a href="https://github.com/shipready-ai">GitHub</a></nav>
+</div></header>
+<main class="wrap article">
+  <p class="crumbs"><a href="/">Home</a> / <a href="/#guides">Guides</a></p>
+  <h1>Connect Claude to a phone call with Twilio Media Streams (Python)</h1>
+  <p class="meta">Hoang Tran · 2026-12-10</p>
+  <p>A Claude agent that books appointments in a chat window is half of a voice agent. The other half is the phone line: a real number, live audio in both directions, a caller who interrupts, and a call that sometimes needs to go to a person.</p>
+<p>This guide connects a Claude agent to phone calls with <strong>Twilio Media Streams</strong> in Python and FastAPI. Twilio sends the caller's audio to your server over a WebSocket, and plays back whatever audio you send. Everything in between is yours: speech to text, Claude, and text to speech.</p>
+<p>The conversation part (tools, free time slots, bookings) is in the companion guide <a href="/guides/build-ai-phone-receptionist-claude/">How to build an AI phone receptionist with Claude</a>. The free code for that brain is on GitHub: <a href="https://github.com/shipready-ai/ai-phone-receptionist-claude">ai-phone-receptionist-claude</a>.</p>
+<h2>How a call flows</h2>
+<ol>
+<li>Someone calls your Twilio number. Twilio sends an HTTP POST to your <strong>voice webhook</strong>.</li>
+<li>Your server checks Twilio's signature and answers with <strong>TwiML</strong> that says "connect this call to my WebSocket".</li>
+<li>Twilio opens the WebSocket and streams the caller's audio as small JSON messages: 8 kHz mu-law, base64 encoded.</li>
+<li>You pass that audio to a <strong>streaming speech recogniser</strong>. When the caller pauses, you send their words to Claude.</li>
+<li>Claude's reply streams back. You turn each <strong>sentence</strong> into speech as soon as it is complete, and send the audio back on the same WebSocket.</li>
+<li>If the caller starts talking over the agent, you tell Twilio to <strong>clear</strong> the audio it hasn't played yet.</li>
+</ol>
+<h2>Media Streams or ConversationRelay?</h2>
+<p>Twilio offers two ways to do this:</p>
+<ul>
+<li><strong>ConversationRelay</strong> does speech to text and text to speech for you, and your WebSocket only sees text. Quicker to start with, and you choose from the voices and recognisers Twilio supports.</li>
+<li><strong>Media Streams</strong> (this guide) gives you the raw audio. More code, but you pick any speech provider, control the timing of every sentence, and can measure and tune each part of the delay.</li>
+</ul>
+<p>Both work with Claude. If you want full control of the voice and the cost per minute, use Media Streams.</p>
+<h2>Step 1: a number and a public address</h2>
+<ol>
+<li>Create a Twilio account and buy a number with <strong>Voice</strong> capability. A trial account works for a first test, but callers hear a trial message first and only numbers you verified can call in.</li>
+<li>Twilio must reach your server over the internet. On a laptop, use a tunnel:</li>
+</ol>
+<pre><code class="language-bash">uvicorn main:app --port 8000
+cloudflared tunnel --url http://localhost:8000     # or: ngrok http 8000
+</code></pre>
+<ol>
+<li>In the Twilio console, open your number, and under <strong>Voice Configuration</strong> set <strong>A call comes in</strong> to <strong>Webhook</strong>, <code>https://YOUR-TUNNEL/twilio/voice</code>, <strong>HTTP POST</strong>.</li>
+</ol>
+<p>Put the same address in your settings as <code>PUBLIC_URL</code>. The next step needs it to match exactly.</p>
+<h2>Step 2: check Twilio's signature</h2>
+<p>Your webhook URL is public. Without a check, anyone could start "calls" and run up your Claude and speech bills. Twilio signs every webhook with your <strong>Auth Token</strong>: an HMAC-SHA1 of the full URL followed by every POST field, sorted by name.</p>
+<pre><code class="language-python">import base64, hashlib, hmac
+
+def valid_signature(auth_token: str, url: str, params: dict[str, str], signature: str) -&gt; bool:
+    payload = url + &quot;&quot;.join(f&quot;{k}{params[k]}&quot; for k in sorted(params))
+    digest = hmac.new(auth_token.encode(), payload.encode(), hashlib.sha1).digest()
+    return hmac.compare_digest(base64.b64encode(digest).decode(), signature or &quot;&quot;)
+</code></pre>
+<p>Use the address <strong>Twilio called</strong>, not the one your server sees behind a tunnel or proxy (that one is usually <code>http://localhost:8000/...</code>). That is why <code>PUBLIC_URL</code> is a setting. Most "bad signature" errors are an <code>http</code> vs <code>https</code> mismatch, a trailing slash, or an old tunnel address.</p>
+<p>The official <code>twilio</code> Python package has a <code>RequestValidator</code> that does the same. The function above avoids one dependency.</p>
+<h2>Step 3: answer with TwiML that opens a stream</h2>
+<pre><code class="language-python">from urllib.parse import parse_qsl
+from xml.sax.saxutils import quoteattr
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+
+app = FastAPI()
+
+@app.post(&quot;/twilio/voice&quot;)
+async def twilio_voice(request: Request, x_twilio_signature: str = Header(default=&quot;&quot;)):
+    params = dict(parse_qsl((await request.body()).decode()))
+    if not valid_signature(AUTH_TOKEN, f&quot;{PUBLIC_URL}/twilio/voice&quot;, params, x_twilio_signature):
+        raise HTTPException(403, &quot;Bad signature&quot;)
+    call_sid = params[&quot;CallSid&quot;]
+    stream_url = PUBLIC_URL.replace(&quot;https://&quot;, &quot;wss://&quot;) + &quot;/twilio/stream&quot;
+    twiml = (
+        '&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;&lt;Response&gt;&lt;Connect&gt;'
+        f&quot;&lt;Stream url={quoteattr(stream_url)}&gt;&quot;
+        f'&lt;Parameter name=&quot;from&quot; value={quoteattr(params.get(&quot;From&quot;, &quot;&quot;))}/&gt;'
+        f'&lt;Parameter name=&quot;t&quot; value={quoteattr(sign(call_sid))}/&gt;'
+        &quot;&lt;/Stream&gt;&lt;/Connect&gt;&lt;Hangup/&gt;&lt;/Response&gt;&quot;
+    )
+    return Response(twiml, media_type=&quot;text/xml&quot;)
+</code></pre>
+<p>Three details:</p>
+<ul>
+<li><code>&lt;Connect&gt;&lt;Stream&gt;</code> makes the stream <strong>bidirectional</strong>: you can send audio back. (<code>&lt;Start&gt;&lt;Stream&gt;</code> only forks a copy of the audio to you.)</li>
+<li>The WebSocket address is public too, so the webhook passes a <strong>token</strong> as a <code>&lt;Parameter&gt;</code>. <code>sign()</code> is an HMAC of the call SID with a secret only your server knows. The WebSocket handler checks it before it spends anything.</li>
+<li><code>&lt;Hangup/&gt;</code> after <code>&lt;Connect&gt;</code> runs when your server closes the stream. Closing the WebSocket is how the agent hangs up.</li>
+</ul>
+<p>This is also the place to say no: if today's budget is used up, or one number has called ten times this hour, answer with a short <code>&lt;Say&gt;</code> message (or a <code>&lt;Dial&gt;</code> to the owner) instead of opening a stream.</p>
+<h2>Step 4: receive the call audio</h2>
+<p>Twilio sends JSON text messages on the WebSocket. The ones you need:</p>
+<table>
+<thead>
+<tr>
+<th><code>event</code></th>
+<th>What it carries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connected</code></td>
+<td>The socket is open. Nothing to do.</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>start.streamSid</code>, <code>start.callSid</code> and your <code>start.customParameters</code></td>
+</tr>
+<tr>
+<td><code>media</code></td>
+<td><code>media.payload</code>: base64 audio, 8 kHz mu-law, about 20 ms per message</td>
+</tr>
+<tr>
+<td><code>mark</code></td>
+<td>A marker you sent has finished playing</td>
+</tr>
+<tr>
+<td><code>stop</code></td>
+<td>The call ended</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-python">import base64, json
+from fastapi import WebSocket, WebSocketDisconnect
+
+@app.websocket(&quot;/twilio/stream&quot;)
+async def twilio_stream(ws: WebSocket):
+    await ws.accept()
+    call = None
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            event = msg.get(&quot;event&quot;)
+            if event == &quot;start&quot;:
+                start = msg[&quot;start&quot;]
+                if start[&quot;customParameters&quot;].get(&quot;t&quot;) != sign(start[&quot;callSid&quot;]):
+                    await ws.close(code=1008)          # not a call our webhook started
+                    return
+                call = Call(ws, start[&quot;streamSid&quot;], start[&quot;callSid&quot;])
+                await call.begin()                      # open speech to text, say the greeting
+            elif event == &quot;media&quot; and call:
+                await call.listener.send(base64.b64decode(msg[&quot;media&quot;][&quot;payload&quot;]))
+            elif event == &quot;stop&quot;:
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if call:
+            await call.end()                            # close speech to text, save the transcript
+</code></pre>
+<p>For speech to text, use a <strong>streaming</strong> recogniser that accepts mu-law at 8000 Hz directly, so you never convert audio. Deepgram's live API, for example, takes <code>encoding=mulaw&amp;sample_rate=8000</code> and sends back interim words, final words, and an event when the caller starts speaking. When it reports the end of the caller's turn, hand the text to Claude.</p>
+<h2>Step 5: speak sentence by sentence</h2>
+<p>Waiting for Claude's whole reply, then turning it all into speech, adds seconds of silence. Instead, stream Claude's reply, cut it into sentences as they arrive, and speak each one as soon as it is complete:</p>
+<pre><code class="language-python">async with claude.messages.stream(model=MODEL, max_tokens=400, system=SYSTEM,
+                                  tools=TOOLS, messages=history) as stream:
+    async for text in stream.text_stream:
+        for sentence in splitter.feed(text):            # &quot;Sure. &quot; -&gt; [&quot;Sure.&quot;]
+            await speak(sentence)
+</code></pre>
+<p>The splitter only cuts at <code>.</code>, <code>!</code> or <code>?</code> followed by a space, so "3.30 pm" and "Dr. Lee" stay whole. Tell Claude in the system prompt that it is on a phone call: short sentences, one question at a time, no lists, no markdown, times and prices written the way people say them.</p>
+<p>Ask your text-to-speech provider for <strong>mu-law at 8000 Hz with no file header</strong>, the format Twilio plays. Deepgram Aura (<code>encoding=mulaw&amp;sample_rate=8000&amp;container=none</code>) and ElevenLabs (<code>ulaw_8000</code>) can both return it. Then send it back in chunks:</p>
+<pre><code class="language-python">async def play(self, audio: bytes):
+    for i in range(0, len(audio), 3200):               # 0.4 s per message
+        await self.ws.send_text(json.dumps({
+            &quot;event&quot;: &quot;media&quot;,
+            &quot;streamSid&quot;: self.stream_sid,
+            &quot;media&quot;: {&quot;payload&quot;: base64.b64encode(audio[i:i + 3200]).decode()},
+        }))
+</code></pre>
+<p>Twilio queues the audio and plays it in order. A WAV header in the payload plays as a click, so make sure there is none.</p>
+<h2>Step 6: let the caller interrupt</h2>
+<p>People talk over voice agents all the time: "No, Tuesday!". When your recogniser says the caller started speaking while the agent is talking:</p>
+<ol>
+<li>Cancel the task that is streaming Claude's reply and generating speech.</li>
+<li>Tell Twilio to drop the audio it has not played yet:</li>
+</ol>
+<pre><code class="language-python">await ws.send_text(json.dumps({&quot;event&quot;: &quot;clear&quot;, &quot;streamSid&quot;: stream_sid}))
+</code></pre>
+<ol>
+<li>Tell Claude. Put a short note in front of the caller's next words, such as "(The caller started talking while you were speaking, so they may not have heard all of your last reply.)". Otherwise Claude assumes the caller heard everything.</li>
+<li>If the reply was cut while a tool call was waiting for its result, add a <code>tool_result</code> for it (for example "Not done: the caller interrupted"). The Messages API rejects a history where a <code>tool_use</code> block has no result.</li>
+</ol>
+<p>To know what was played, track how much audio you sent (8000 bytes is one second of mu-law), or send a <code>mark</code> message after each sentence and wait for Twilio to echo it back.</p>
+<h2>Step 7: transfers and hanging up</h2>
+<p>Give Claude a <code>transfer_to_owner</code> tool for urgent calls or "can I talk to a person?". When it fires, let the current sentence finish, then update the live call through Twilio's REST API with new TwiML:</p>
+<pre><code class="language-python">import httpx
+
+async def transfer(call_sid: str, number: str):
+    url = f&quot;https://api.twilio.com/2010-04-01/Accounts/{ACCOUNT_SID}/Calls/{call_sid}.json&quot;
+    async with httpx.AsyncClient(auth=(ACCOUNT_SID, AUTH_TOKEN)) as client:
+        res = await client.post(url, data={&quot;Twiml&quot;: f&quot;&lt;Response&gt;&lt;Dial&gt;{number}&lt;/Dial&gt;&lt;/Response&gt;&quot;})
+        res.raise_for_status()
+</code></pre>
+<p>Replacing the TwiML ends the stream and rings the owner. To hang up, close the WebSocket and the <code>&lt;Hangup/&gt;</code> from step 3 runs.</p>
+<h2>What else a production line needs</h2>
+<ul>
+<li><strong>Limits that protect your bill</strong>: a maximum call length, a daily budget, calls per number per hour, and a cap on calls at the same time.</li>
+<li><strong>A record of every call</strong>: transcript, outcome, and the cost of Claude, speech and Twilio minutes, so you can quote a price per minute to a client.</li>
+<li><strong>Timing per reply</strong> (caller stopped speaking to first audio out). It is the number to watch when callers say the agent feels slow.</li>
+<li><strong>HTTPS with WebSockets passed through</strong> your proxy, and a check that runs after each deploy.</li>
+<li><strong>The business's existing number</strong>: forward missed or after-hours calls to the Twilio number, or port the number later.</li>
+</ul>
+<h2>Get the full kit</h2>
+<p>The <strong><a href="https://kimhoang36.gumroad.com/l/ai-phone-receptionist-kit?utm_source=site&amp;utm_medium=web&amp;utm_campaign=twilio-media-streams-claude-voice-agent-python">AI Phone Receptionist Kit</a></strong> ($19) is all of this built: Twilio Media Streams with signature and stream token checks, Deepgram live speech to text and Aura voices, sentence-by-sentence replies, interruptions, transfers to the owner, booking texts, Google Calendar, a dashboard with live calls, transcripts, bookings, messages and costs, a test-call page that works in the browser before you buy a number, budget and abuse limits, Docker, and a one-command AWS deploy. A step-by-step Twilio setup guide is included.</p>
+<p>Or start with the <a href="https://github.com/shipready-ai/ai-phone-receptionist-claude">free version on GitHub</a>, which is the text-only brain from the companion guide.</p>
+  <aside class="tools">
+  <h2>Tools that work well with this</h2>
+  <ul>
+    <li><a href="https://try.elevenlabs.io/82meq8p9jscm" rel="sponsored noopener" target="_blank">ElevenLabs</a>: Need a more natural voice? ElevenLabs has realistic text-to-speech and voice agents in many languages that can sit on a phone line.</li>
+  </ul>
+  <p class="disclosure">Affiliate link: if you sign up through it, ShipReady AI may earn a commission at no extra cost to you. We only suggest tools that fit what this guide builds.</p>
+</aside>
+  <aside class="cta">
+    <img src="/img/receptionist.webp" alt="" width="1200" height="675" loading="lazy">
+    <div>
+      <h2>AI Phone Receptionist Kit</h2>
+      <p>Answers a real phone number for a clinic, salon or shop: books appointments, takes messages, puts urgent callers through. Claude + Deepgram + Twilio, with a call dashboard.</p>
+      <a class="btn" href="https://kimhoang36.gumroad.com/l/ai-phone-receptionist-kit?utm_source=site&utm_medium=web&utm_campaign=twilio-media-streams-claude-voice-agent-python">Get the kit · $19</a>
+      <a class="ghost" href="https://github.com/shipready-ai/ai-phone-receptionist-claude">Free version on GitHub</a>
+    </div>
+  </aside>
+</main>
+<footer class="foot"><div class="wrap">
+  <p>ShipReady AI by Hoang Tran. Independent starter kits for building with the Claude API. Not affiliated with Anthropic.</p>
+  <p>Questions about a kit? Reply to your Gumroad receipt email. We answer within 2 working days.</p>
+</div></footer>
+</body>
+</html>
