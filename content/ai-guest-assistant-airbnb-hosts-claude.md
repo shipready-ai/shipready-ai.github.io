@@ -3,6 +3,7 @@ title: Build an AI guest assistant for Airbnb hosts with Claude
 description: A 24/7 AI concierge for vacation rentals that answers guests in any language from the host's own facts, and hands decisions and problems to the host with a tool call. Python, step by step.
 kit: concierge
 date: 2026-11-25
+tools: botpress
 ---
 
 Hosts answer the same questions all day: "What's the wifi?", "How does the hot water work?", "Where's a good place for breakfast?", "Can we check out late?". Often at 2 am, often in a language they don't speak. An AI guest assistant can answer most of these instantly, in the guest's language, and pass the rest to the host.

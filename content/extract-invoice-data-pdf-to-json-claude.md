@@ -3,6 +3,7 @@ title: Extract invoice data from PDF to JSON with Claude (Python)
 description: Turn invoice PDFs and phone photos into validated JSON with Claude structured outputs and a Pydantic schema. No OCR library and no template per vendor. Includes cost per document.
 kit: docsift
 date: 2026-11-25
+tools: n8n
 ---
 
 Typing invoices into a spreadsheet or accounting system is slow, boring and error-prone. Old-style automation needed an OCR engine plus a template for every vendor's layout, and broke whenever a vendor changed theirs. A modern vision-capable model reads invoices the way a person does: any layout, scanned or digital, any language.

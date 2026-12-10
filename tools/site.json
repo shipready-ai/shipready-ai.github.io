@@ -84,5 +84,22 @@
       "article": "ai-customer-support-agent-tool-use-claude",
       "owner": "hoangtrankim"
     }
-  ]
+  ],
+  "affiliates": {
+    "n8n": {
+      "name": "n8n",
+      "url": "",
+      "blurb": "Prefer a visual workflow? n8n lets you wire Claude into email, Sheets, CRMs and hundreds of other apps with drag-and-drop nodes, hosted on n8n Cloud."
+    },
+    "botpress": {
+      "name": "Botpress",
+      "url": "",
+      "blurb": "Want a hosted chatbot without running servers? Botpress builds AI chat agents for websites, WhatsApp and Messenger with a visual editor."
+    },
+    "elevenlabs": {
+      "name": "ElevenLabs",
+      "url": "https://try.elevenlabs.io/82meq8p9jscm",
+      "blurb": "Need a more natural voice? ElevenLabs has realistic text-to-speech and voice agents in many languages that can sit on a phone line."
+    }
+  }
 }
