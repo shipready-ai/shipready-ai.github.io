@@ -3,6 +3,7 @@ title: How to build a remote MCP server in Python for Claude
 description: A step-by-step guide to a remote Model Context Protocol server in Python with the official SDK and streamable HTTP, connected to Claude Code and Claude Desktop, plus what you need before putting it on the internet.
 kit: mcp
 date: 2026-11-25
+tools: n8n
 ---
 
 The Model Context Protocol (MCP) is how you give Claude access to your own data and systems: your database, your CRM, your internal API. You write a small server that exposes **tools**, and Claude Code, Claude Desktop or the Claude API connect to it and call those tools when they need them.

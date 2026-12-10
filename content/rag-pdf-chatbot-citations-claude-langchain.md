@@ -3,6 +3,7 @@ title: Build a PDF chatbot with citations using Claude and LangChain (RAG)
 description: A retrieval-augmented generation (RAG) chatbot that answers questions about your PDFs and cites the exact page for every statement. FastAPI, LangChain, ChromaDB, local embeddings and Claude, step by step.
 kit: docchat
 date: 2026-11-25
+tools: botpress
 ---
 
 "Chat with your PDFs" is the most requested AI feature in companies: employee handbooks, contracts, product manuals, policies. A chatbot that answers confidently but wrongly is worse than none, though. The answer has to **show where it came from**, so people can check it.

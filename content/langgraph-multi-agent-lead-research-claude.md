@@ -3,6 +3,7 @@ title: Build a multi-agent lead research tool with LangGraph and Claude
 description: Three AI agents (researcher, writer, reviewer) read a company's website and write a personalized cold email, with a revision loop that blocks invented facts. LangGraph, Claude structured outputs and live streaming, step by step.
 kit: leads
 date: 2026-11-26
+tools: n8n
 ---
 
 Personalized outreach works, but researching each company by hand takes 10 to 20 minutes. A single "write a cold email for this website" prompt is fast, but the emails come out generic, and sometimes they mention customers or numbers the company never had.

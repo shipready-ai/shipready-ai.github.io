@@ -4,6 +4,8 @@
     python tools/build.py          # writes index.html, guides/, sitemap.xml, robots.txt, 404.html
 
 Change the brand, address or kits in tools/site.json, add a guide as content/<slug>.md, and run it again.
+Affiliate links: paste a tracking link into "affiliates" -> <tool> -> "url" in tools/site.json. Guides list
+their tools in front matter ("tools: n8n"); a tool box with a disclosure shows only once its url is set.
 """
 
 import html
@@ -20,6 +22,9 @@ BASE = CFG["site_url"].rstrip("/")
 BRAND = CFG["brand"]
 OWNER = CFG["github_owner"]
 KITS = {k["slug"]: k for k in CFG["kits"]}
+AFFILIATES = CFG.get("affiliates", {})
+DISCLOSURE = (f"Affiliate link: if you sign up through it, {BRAND} may earn a commission at no extra cost to you. "
+              "We only suggest tools that fit what this guide builds.")
 
 
 def e(s: str) -> str:
@@ -85,6 +90,23 @@ def parse_md(path: Path) -> tuple[dict, str]:
     return meta, m.group(2)
 
 
+def tools_box(meta: dict) -> str:
+    """Optional 'tools' box. A tool shows only once its affiliate url is set in site.json."""
+    items = [AFFILIATES[t.strip()] for t in meta.get("tools", "").split(",") if AFFILIATES.get(t.strip(), {}).get("url")]
+    if not items:
+        return ""
+    lis = "\n".join(
+        f'    <li><a href="{e(a["url"])}" rel="sponsored noopener" target="_blank">{e(a["name"])}</a>: {e(a["blurb"])}</li>'
+        for a in items)
+    return f"""<aside class="tools">
+  <h2>Tools that work well with this</h2>
+  <ul>
+{lis}
+  </ul>
+  <p class="disclosure">{e(DISCLOSURE)}</p>
+</aside>"""
+
+
 def build_guide(slug: str, meta: dict, md: str) -> str:
     k = KITS[meta["kit"]]
     md = md.replace("{{owner}}", k.get("owner", OWNER)).replace("{{kit_url}}", utm(k["url"], slug)).replace("{{kit_price}}", k["price"])
@@ -106,6 +128,7 @@ def build_guide(slug: str, meta: dict, md: str) -> str:
   <h1>{e(meta["title"])}</h1>
   <p class="meta">{e(CFG["author"])} · {meta["date"]}</p>
   {content}
+  {tools_box(meta)}
   <aside class="cta">
     <img src="/img/{k["img"]}.webp" alt="" width="1200" height="675" loading="lazy">
     <div>
